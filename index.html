@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#17251d">
+<title>Legends of Aether – Bewegungs-Prototyp</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#9bc8dd;touch-action:none}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#hud{position:fixed;inset:0;pointer-events:none;color:white;text-shadow:0 2px 5px #17251dcc}
+#brand{position:absolute;top:calc(12px + env(safe-area-inset-top));left:14px;font-weight:800;letter-spacing:.04em;font-size:14px}
+#stats{position:absolute;top:calc(38px + env(safe-area-inset-top));left:14px;font-size:11px;opacity:.85}
+#help{position:absolute;top:calc(12px + env(safe-area-inset-top));right:14px;font-size:11px;text-align:right;max-width:45%;opacity:.9}
+#controls{position:fixed;inset:0;pointer-events:none}
+#stick{position:absolute;left:22px;bottom:calc(24px + env(safe-area-inset-bottom));width:124px;height:124px;border:2px solid #ffffff80;border-radius:50%;background:#10231f55;pointer-events:auto;touch-action:none}
+#nub{position:absolute;width:52px;height:52px;left:34px;top:34px;border-radius:50%;background:#f4f0d9cc;border:2px solid #fff;box-shadow:0 3px 12px #0005}
+.action{position:absolute;right:24px;width:62px;height:62px;border-radius:50%;border:2px solid #ffffffb0;background:#18382dcc;color:white;font-weight:700;font-size:12px;pointer-events:auto;touch-action:none;box-shadow:0 3px 12px #0005}
+#jump{bottom:calc(32px + env(safe-area-inset-bottom))}
+#sprint{right:98px;bottom:calc(90px + env(safe-area-inset-bottom));width:54px;height:54px}
+#hint{position:absolute;left:50%;bottom:calc(12px + env(safe-area-inset-bottom));transform:translateX(-50%);font-size:10px;opacity:.8;white-space:nowrap}
+@media (pointer:fine){#stick,.action{opacity:.55}#hint{bottom:12px}}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js"}}
+</script>
+</head>
+<body>
+<div id="hud"><div id="brand">LEGENDS OF AETHER</div><div id="stats">Lädt …</div><div id="help">WASD / Pfeile: Bewegen<br>Leertaste: Springen · Shift: Sprint<br>Maus ziehen: Kamera</div></div>
+<div id="controls"><div id="stick"><div id="nub"></div></div><button class="action" id="jump">SPRUNG</button><button class="action" id="sprint">SPRINT</button><div id="hint">Linker Stick: bewegen · rechte Seite ziehen: Kamera drehen</div></div>
+<script type="module">
+import * as THREE from 'three';
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9bc8dd);
+scene.fog = new THREE.Fog(0x9bc8dd, 32, 115);
+const camera = new THREE.PerspectiveCamera(65, innerWidth/innerHeight, .1, 180);
+const renderer = new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled = false;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.prepend(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xe4f4ff,0x65794b,2.0));
+const sun = new THREE.DirectionalLight(0xffedc4,2.1);
+sun.position.set(-12,24,10); scene.add(sun);
+
+const mat=(color)=>new THREE.MeshToonMaterial({color});
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(500,500),mat(0x6f9d55));
+ground.rotation.x=-Math.PI/2; ground.position.y=-.08; scene.add(ground);
+const grid = new THREE.GridHelper(500,100,0x547b45,0x789c5d);
+grid.position.y=-.065; scene.add(grid);
+
+// A simple original adventurer made from low-poly shapes.
+const hero = new THREE.Group(); scene.add(hero);
+const tunic=mat(0x397d75), skin=mat(0xe5b98b), trousers=mat(0x34445b), boots=mat(0x49372c), hair=mat(0x513a2b), trim=mat(0xe5c66f);
+function capsule(parent,material,radius,length,x,y,z){
+ const m=new THREE.Mesh(new THREE.CapsuleGeometry(radius,length,3,6),material);
+ m.position.set(x,y,z); parent.add(m); return m;
+}
+const body=capsule(hero,tunic,.34,.62,0,1.05,0);
+const head=new THREE.Mesh(new THREE.IcosahedronGeometry(.27,1),skin); head.position.set(0,1.78,0); hero.add(head);
+const haircap=new THREE.Mesh(new THREE.SphereGeometry(.275,8,6,0,Math.PI*2,0,Math.PI*.55),hair); haircap.position.set(0,1.85,0); hero.add(haircap);
+const belt=new THREE.Mesh(new THREE.BoxGeometry(.68,.11,.4),trim); belt.position.set(0,.82,0); hero.add(belt);
+for(const x of [-.19,.19]){
+ capsule(hero,trousers,.14,.48,x,.42,0);
+ const foot=new THREE.Mesh(new THREE.BoxGeometry(.25,.16,.38),boots); foot.position.set(x,.12,.08); hero.add(foot);
+ capsule(hero,skin,.105,.48,x<0?-.43:.43,1.14,0);
+}
+const cape=new THREE.Mesh(new THREE.BoxGeometry(.58,.68,.07),mat(0x8c4f43)); cape.position.set(0,1.17,.29); hero.add(cape);
+hero.position.set(0,0,0);
+
+let yaw=0, pitch=.22, vertical=0, grounded=true, moving=false, sprinting=false;
+const keys={};
+addEventListener('keydown',e=>{keys[e.code]=true;if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault()});
+addEventListener('keyup',e=>keys[e.code]=false);
+let joyX=0,joyY=0,stickActive=false;
+const stick=document.querySelector('#stick'), nub=document.querySelector('#nub');
+function setStick(e){
+ const r=stick.getBoundingClientRect(), cx=r.left+r.width/2, cy=r.top+r.height/2;
+ let dx=(e.clientX-cx)/48, dy=(e.clientY-cy)/48, len=Math.hypot(dx,dy);
+ if(len>1){dx/=len;dy/=len}
+ joyX=dx;joyY=dy;nub.style.transform=`translate(${dx*34}px,${dy*34}px)`;
+}
+stick.addEventListener('pointerdown',e=>{stickActive=true;stick.setPointerCapture(e.pointerId);setStick(e)});
+stick.addEventListener('pointermove',e=>{if(stickActive)setStick(e)});
+function releaseStick(){stickActive=false;joyX=joyY=0;nub.style.transform='translate(0,0)'}
+stick.addEventListener('pointerup',releaseStick);stick.addEventListener('pointercancel',releaseStick);
+let jumpQueued=false, sprintTouch=false;
+document.querySelector('#jump').addEventListener('pointerdown',e=>{e.preventDefault();jumpQueued=true});
+const sprintBtn=document.querySelector('#sprint');
+sprintBtn.addEventListener('pointerdown',e=>{e.preventDefault();sprintTouch=true});
+for(const ev of ['pointerup','pointercancel','lostpointercapture']) sprintBtn.addEventListener(ev,()=>sprintTouch=false);
+
+// Drag on the right half to orbit the camera.
+let lookId=null,lastX=0,lastY=0;
+renderer.domElement.addEventListener('pointerdown',e=>{if(e.clientX>innerWidth*.42){lookId=e.pointerId;lastX=e.clientX;lastY=e.clientY;renderer.domElement.setPointerCapture(e.pointerId)}});
+renderer.domElement.addEventListener('pointermove',e=>{if(e.pointerId===lookId){yaw-=(e.clientX-lastX)*.006;pitch=Math.max(-.05,Math.min(.8,pitch+(e.clientY-lastY)*.004));lastX=e.clientX;lastY=e.clientY}});
+function endLook(e){if(e.pointerId===lookId)lookId=null}
+renderer.domElement.addEventListener('pointerup',endLook);renderer.domElement.addEventListener('pointercancel',endLook);
+
+const clock=new THREE.Clock(); let frames=0, fps=0, fpsTime=0;
+function animate(){
+ requestAnimationFrame(animate);
+ const dt=Math.min(clock.getDelta(),.04), t=clock.elapsedTime;
+ const forward=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)-joyY;
+ const side=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+joyX;
+ const mag=Math.hypot(forward,side); moving=mag>.08;
+ sprinting=!!(keys.ShiftLeft||keys.ShiftRight||sprintTouch);
+ if(moving){
+  const f=Math.min(1,mag), speed=sprinting?8.2:4.7;
+  const dx=(Math.sin(yaw)*forward+Math.cos(yaw)*side)*speed*f*dt;
+  const dz=(Math.cos(yaw)*forward-Math.sin(yaw)*side)*speed*f*dt;
+  hero.position.x+=dx;hero.position.z+=dz;
+  hero.rotation.y=Math.atan2(dx,dz);
+  body.position.y=1.05+Math.sin(t*(sprinting?15:10))*.035;
+ }
+ if((jumpQueued||keys.Space)&&grounded){vertical=7.2;grounded=false}
+ jumpQueued=false;
+ vertical-=19*dt;hero.position.y+=vertical*dt;
+ if(hero.position.y<=0){hero.position.y=0;vertical=0;grounded=true}
+ const target=new THREE.Vector3(hero.position.x,hero.position.y+1.25,hero.position.z);
+ const distance=6.7, horiz=Math.cos(pitch)*distance;
+ camera.position.set(target.x+Math.sin(yaw)*horiz,target.y+Math.sin(pitch)*distance+1.1,target.z+Math.cos(yaw)*horiz);
+ camera.lookAt(target);
+ renderer.render(scene,camera);
+ frames++;fpsTime+=dt;if(fpsTime>=.5){fps=Math.round(frames/fpsTime);frames=0;fpsTime=0;document.querySelector('#stats').textContent=`FPS: ${fps} · ${sprinting?'Sprint':'Gehen'}`}
+}
+animate();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.5))});
+</script>
+</body></html>
